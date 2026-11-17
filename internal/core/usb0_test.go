@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // keycardCounts builds the system-hash entries keycard-service publishes.
 // A nil count leaves the field out, which is what the hash actually looks
@@ -231,6 +235,69 @@ func TestSetPowerUsb0FollowsGate(t *testing.T) {
 			}
 			if mockIO.usb0Enabled[0] != tt.wantUsb0 {
 				t.Errorf("usb0 set to %v, want %v", mockIO.usb0Enabled[0], tt.wantUsb0)
+			}
+		})
+	}
+}
+
+// writeRunState points the gate at a temp run record and returns nothing;
+// t.Cleanup restores the real path so other tests stay independent.
+func writeRunState(t *testing.T, content string) {
+	t.Helper()
+	previous := installerRunStatePath
+	t.Cleanup(func() { installerRunStatePath = previous })
+	installerRunStatePath = filepath.Join(t.TempDir(), "run-state")
+	if content == "" {
+		return
+	}
+	if err := os.WriteFile(installerRunStatePath, []byte(content), 0o600); err != nil {
+		t.Fatalf("writing run state: %v", err)
+	}
+}
+
+// A run the installer has not finished keeps the gate open, even once enough
+// keycards are paired to close it. Without this the installer learns its second
+// keycard mid-run, the gate closes on the keycard threshold and usb0 goes down
+// under the installer that still has to verify and finish.
+func TestUsb0GateStaysOpenDuringInstallerRun(t *testing.T) {
+	tests := []struct {
+		name     string
+		runState string
+		want     usb0Gate
+	}{
+		{
+			name:     "run pending keeps the gate open",
+			runState: "run-id: run-abc-1\nstage: flash\nresult: running\nfinish: pending\n",
+			want:     usb0GateOpen,
+		},
+		{
+			name:     "run record without a finish field counts as open",
+			runState: "run-id: run-abc-1\nstage: flash\n",
+			want:     usb0GateOpen,
+		},
+		{
+			name:     "completed run lets the keycard threshold decide",
+			runState: "run-id: run-abc-1\nstage: complete\nresult: success\nfinish: complete\n",
+			want:     usb0GateClosed,
+		},
+		{
+			name:     "no run record lets the keycard threshold decide",
+			runState: "",
+			want:     usb0GateClosed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			system, _, mockRedis := newTestVehicleSystem()
+			system.usb0Policy = "auto"
+			// Two authorized cards, which is the state the installer creates when
+			// it learns them, and which closes the gate on its own.
+			mockRedis.hashFields = keycardCounts(strptr("0"), strptr("2"))
+			writeRunState(t, tt.runState)
+
+			if got := system.usb0GateState(); got != tt.want {
+				t.Errorf("usb0GateState() = %v, want %v", got, tt.want)
 			}
 		})
 	}

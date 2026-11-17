@@ -1,7 +1,9 @@
 package core
 
 import (
+	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -57,13 +59,54 @@ const (
 	usb0GatePollInterval = 500 * time.Millisecond
 )
 
-// usb0GateState resolves the gate from the current policy and the keycard
-// pairing counts.
+// installerRunStatePath is the installer's own run record on the data
+// partition. The installer writes it with `finish: pending` when it opens a
+// run and rewrites it with `finish: complete` when the run is over.
+//
+// It is a variable so tests can point it somewhere writable.
+var installerRunStatePath = "/data/installer/run-state"
+
+// installerRunInProgress reports whether an install run is open.
+//
+// The gate exists to keep the recovery path into a scooter whose keycards do
+// not work. An install run is the window in which that scooter's keycards get
+// learned over that very path, so the run has to hold the gate open: the moment
+// the installer registers the second card the keycard threshold would close the
+// gate, take usb0 down underneath the running installer and leave it unable to
+// verify or finish — the failure mode is a 28 minute retry loop against a link
+// the installer itself switched off.
+//
+// A missing file is not evidence of a run: /data may not be mounted yet, and a
+// board the installer never touched has no run record at all. A run record
+// without a finish field counts as open, matching how the installer writes one
+// before it knows how the run ends.
+func installerRunInProgress() bool {
+	data, err := os.ReadFile(installerRunStatePath)
+	if err != nil {
+		return false
+	}
+
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, found := strings.Cut(line, ":")
+		if !found || strings.TrimSpace(key) != "finish" {
+			continue
+		}
+		return strings.TrimSpace(value) != "complete"
+	}
+
+	return true
+}
+
+// usb0GateState resolves the gate from the current policy, a running installer
+// and the keycard pairing counts.
 func (v *VehicleSystem) usb0GateState() usb0Gate {
 	v.mu.RLock()
 	policy := v.usb0Policy
 	v.mu.RUnlock()
 	if policy != "auto" {
+		return usb0GateOpen
+	}
+	if installerRunInProgress() {
 		return usb0GateOpen
 	}
 
