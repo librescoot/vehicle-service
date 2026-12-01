@@ -1,10 +1,12 @@
 package hardware
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -27,6 +29,9 @@ const (
 	systemdDestination = "org.freedesktop.systemd1"
 	systemdPath        = dbus.ObjectPath("/org/freedesktop/systemd1")
 	systemdManager     = "org.freedesktop.systemd1.Manager"
+
+	// Callers are FSM entry actions; a stalled bus must not hang the FSM.
+	systemdCallTimeout = time.Second
 )
 
 // systemdClient talks to systemd over the system bus.
@@ -55,9 +60,12 @@ func (c *systemdClient) SetUnitActive(unit string, active bool) error {
 		return fmt.Errorf("systemd bus: %w", err)
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), systemdCallTimeout)
+	defer cancel()
+
 	var job dbus.ObjectPath
 	if err := conn.Object(systemdDestination, systemdPath).
-		Call(systemdManager+"."+method, 0, unit, "replace").Store(&job); err != nil {
+		CallWithContext(ctx, systemdManager+"."+method, 0, unit, "replace").Store(&job); err != nil {
 		// Drop the connection so the next call reconnects: the bus can be
 		// restarted underneath us, and every caller here is a state
 		// transition that will come around again.
