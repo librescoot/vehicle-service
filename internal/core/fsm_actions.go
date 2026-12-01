@@ -766,17 +766,17 @@ func (v *VehicleSystem) EnterShuttingDown(c *librefsm.Context) error {
 	// A map download also defers the shutdown, but only for a capped window,
 	// and never against hibernation: the MDB is about to cut power anyway.
 	mapHolding := v.mapDownloading && !hibernating
+	mapAbandoned := v.mapDownloading && hibernating
 	if mapHolding {
 		v.startMapHoldTimer()
-	} else if v.mapDownloading {
-		v.mapDownloading = false
-		v.mapInstalling = false
-		v.stopMapHoldTimer()
 	}
 	holdMax := v.mapHoldMax()
 	v.mu.Unlock()
 	if mapHolding {
 		v.logger.Infof("Deferring DBC poweroff, map download in progress (up to %v)", holdMax)
+	}
+	if mapAbandoned {
+		v.releaseMapDownloadHold("hibernation overrides it")
 	}
 	if updating && hibernating {
 		install, err := v.redis.GetHashField("power:inhibits", "install:dbc")

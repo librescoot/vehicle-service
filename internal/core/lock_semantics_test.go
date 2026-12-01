@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -245,6 +246,15 @@ func TestForceLock_HibernationOverridesDashboardHolds(t *testing.T) {
 	if locking || updating || mapping {
 		t.Fatal("forced hibernation retained lock work or holds")
 	}
+	if !slices.Contains(removedInhibitors(redis), "map-download") {
+		t.Fatal("abandoned map hold kept its suspend inhibitor")
+	}
+}
+
+func removedInhibitors(redis *mockMessagingClient) []string {
+	redis.mu.Lock()
+	defer redis.mu.Unlock()
+	return slices.Clone(redis.removedInhibitors)
 }
 
 // Gate the handler just after its parked precheck, then put drive mode first
