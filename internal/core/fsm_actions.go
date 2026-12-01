@@ -172,12 +172,12 @@ func (v *VehicleSystem) restoreFSMState(savedState types.SystemState) {
 	}
 
 	if savedState == types.StateUpdating {
-		v.declineRestore(fmt.Sprintf("saved state %q cannot be left once entered, forced to stand-by", savedState))
+		v.declineRestore(savedState, fmt.Sprintf("saved state %q cannot be left once entered, forced to stand-by", savedState))
 		return
 	}
 
 	if !restorableStates[savedState] {
-		v.declineRestore(fmt.Sprintf("saved state %q is not a state this vehicle can restore, forced to stand-by", savedState))
+		v.declineRestore(savedState, fmt.Sprintf("saved state %q is not a state this vehicle can restore, forced to stand-by", savedState))
 		return
 	}
 
@@ -192,7 +192,7 @@ func (v *VehicleSystem) restoreFSMState(savedState types.SystemState) {
 		v.logger.Warnf("Failed to read the restore attempt marker: %v", err)
 	} else if attempt == string(savedState) {
 		v.clearRestoreAttempt()
-		v.declineRestore(fmt.Sprintf("restore of saved state %q was already interrupted once, forced to stand-by", savedState))
+		v.declineRestore(savedState, fmt.Sprintf("restore of saved state %q was already interrupted once, forced to stand-by", savedState))
 		return
 	}
 
@@ -235,10 +235,14 @@ func (v *VehicleSystem) clearRestoreAttempt() {
 // description names the specific refusal; it is logged and it is what the rider
 // sees, so it has to read as a statement about the vehicle rather than about
 // this function.
-func (v *VehicleSystem) declineRestore(description string) {
+func (v *VehicleSystem) declineRestore(savedState types.SystemState, description string) {
 	v.logger.Errorf("Declining state restore: %s", description)
 	v.assertMotorSafeOutputs()
-	v.markSteeringLockPending()
+	// Standby after a decline says nothing about motion: a declined ready-to-drive
+	// may be a crash loop mid-ride. Only a stationary saved state allows the lock.
+	if savedState == types.StateStandby || savedState == types.StateParked {
+		v.markSteeringLockPending()
+	}
 
 	// Raised last, once the machine has settled in Standby and the outputs have
 	// been asserted, so nothing on the way clears it.

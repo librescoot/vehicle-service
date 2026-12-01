@@ -2712,17 +2712,19 @@ func TestRestoreFSMState_UpdatingDeclined(t *testing.T) {
 	}
 }
 
-// A declined restore that finds the steering unlocked arms the lock, because
-// Standby was entered from machine.Start() and EnterStandby's from-parked arm
-// never ran. The restore only records the intent; Start() does the arming once
-// its own handlebar_position callback is registered, otherwise the positioning
-// window's temporary callback would be overwritten and expire against nothing.
+// A declined restore of a stationary state that finds the steering unlocked
+// arms the lock, because Standby was entered from machine.Start() and
+// EnterStandby's from-parked arm never ran. The restore only records the intent;
+// Start() does the arming once its own handlebar_position callback is
+// registered, otherwise the positioning window's temporary callback would be
+// overwritten and expire against nothing.
 func TestRestoreFSMState_DeclineArmsSteeringLock(t *testing.T) {
-	system, mockIO, _ := restoreTestSystem(t)
+	system, mockIO, mockRedis := restoreTestSystem(t)
 	mockIO.setDigitalInput("handlebar_lock_sensor", true) // unlocked
 	system.cancelHandlebarLock()
+	mockRedis.restoreAttempt = string(types.StateParked)
 
-	system.restoreFSMState(types.SystemState("wat"))
+	system.restoreFSMState(types.StateParked)
 
 	system.mu.RLock()
 	armedTooEarly := system.handlebarDone != nil
@@ -2751,11 +2753,12 @@ func TestRestoreFSMState_DeclineArmsSteeringLock(t *testing.T) {
 // A locked steering after a declined restore needs no actuation, and the
 // pending mark must still be consumed so a later call cannot re-arm it.
 func TestRestoreFSMState_DeclineLeavesLockedSteeringAlone(t *testing.T) {
-	system, mockIO, _ := restoreTestSystem(t)
+	system, mockIO, mockRedis := restoreTestSystem(t)
 	mockIO.setDigitalInput("handlebar_lock_sensor", false) // locked
 	system.cancelHandlebarLock()
+	mockRedis.restoreAttempt = string(types.StateStandby)
 
-	system.restoreFSMState(types.SystemState("wat"))
+	system.restoreFSMState(types.StateStandby)
 	system.lockSteeringAfterDeclinedRestore()
 
 	system.mu.RLock()
@@ -2766,6 +2769,46 @@ func TestRestoreFSMState_DeclineLeavesLockedSteeringAlone(t *testing.T) {
 	}
 	if system.steeringLockPending {
 		t.Error("the pending mark should be consumed even when nothing is actuated")
+	}
+}
+
+// A declined restore of a state that may have been moving leaves the steering
+// alone: Standby after the decline is no evidence the vehicle is stationary.
+func TestRestoreFSMState_DeclineOfMovingStateLeavesSteeringAlone(t *testing.T) {
+	cases := []struct {
+		name   string
+		saved  types.SystemState
+		marker types.SystemState
+	}{
+		{name: "interrupted ready-to-drive", saved: types.StateReadyToDrive, marker: types.StateReadyToDrive},
+		{name: "interrupted hop-on", saved: types.StateHopOn, marker: types.StateHopOn},
+		{name: "unknown state", saved: types.SystemState("wat")},
+		{name: "updating", saved: types.StateUpdating},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			system, mockIO, mockRedis := restoreTestSystem(t)
+			mockIO.setDigitalInput("handlebar_lock_sensor", true) // unlocked
+			system.cancelHandlebarLock()
+			mockRedis.restoreAttempt = string(tc.marker)
+
+			system.restoreFSMState(tc.saved)
+			system.lockSteeringAfterDeclinedRestore()
+
+			if got := system.machine.CurrentState(); got != fsm.StateStandby {
+				t.Fatalf("expected the restore to be declined into StateStandby, got %v", got)
+			}
+			if !faultActive(mockRedis, FaultStateRestoreRefused) {
+				t.Error("expected the state restore fault to be raised")
+			}
+			system.mu.RLock()
+			armed := system.handlebarDone != nil
+			system.mu.RUnlock()
+			if armed {
+				t.Error("the steering lock must not be armed after declining a possibly moving state")
+				system.cancelHandlebarLock()
+			}
+		})
 	}
 }
 
