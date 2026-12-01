@@ -114,6 +114,7 @@ type VehicleSystem struct {
 	menuOpen                 atomic.Bool       // True while scootui-qt reports its menu is open; suppresses brake-light LED cues
 	dbcPoweroffSent          atomic.Bool       // True once EnterShuttingDown published dbc:command poweroff; cleared on EnterShuttingDown entry and EnterStandby
 	pendingUnlock            atomic.Bool       // True when an unlock arrived during a committed shutdown; replayed from EnterStandby
+	dbcHaltGeneration        atomic.Uint64     // Invalidates superseded haltDashboardInStandby power cuts
 	ledCurves                *led.CurveLibrary // LED fade/cue metadata for timing
 	initialized              bool
 	handlebarUnlocked        bool          // Track if handlebar has been unlocked in this power cycle

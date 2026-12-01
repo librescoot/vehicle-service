@@ -668,6 +668,7 @@ func (v *VehicleSystem) EnterStandby(c *librefsm.Context) error {
 	// DBC is definitively off now (either via poweroff + GPIO cut, or just
 	// the GPIO cut when an update deferral kept the flag clear). Reset the
 	// tracker so the next ShuttingDown entry starts fresh.
+	v.dbcHaltGeneration.Add(1)
 	v.dbcPoweroffSent.Store(false)
 
 	// Replay any unlock that was deferred during a committed shutdown.
@@ -1162,16 +1163,22 @@ func (v *VehicleSystem) OnSeatboxButton(c *librefsm.Context) error {
 // The vehicle stays in standby: no synthetic state is needed for the DBC to
 // get its clean shutdown. An unlock arriving in the window is queued and
 // replayed once the GPIO is cut, as it is for a halt from shutting-down.
+// Only the most recent halt cuts power; a later halt or standby entry
+// supersedes an earlier one.
 func (v *VehicleSystem) haltDashboardInStandby() {
+	gen := v.dbcHaltGeneration.Add(1)
 	if err := v.redis.PublishMessage("dbc:command", "poweroff"); err != nil {
 		v.logger.Warnf("Failed to send DBC poweroff: %v", err)
 	} else {
 		v.dbcPoweroffSent.Store(true)
 	}
-	v.afterFunc(fsm.ShutdownTimeout, v.finishDashboardHalt)
+	v.afterFunc(fsm.ShutdownTimeout, func() { v.finishDashboardHalt(gen) })
 }
 
-func (v *VehicleSystem) finishDashboardHalt() {
+func (v *VehicleSystem) finishDashboardHalt(gen uint64) {
+	if v.dbcHaltGeneration.Load() != gen {
+		return
+	}
 	if v.getCurrentState() != types.StateStandby {
 		// Another path took over (for example hibernation); it owns the flag.
 		return

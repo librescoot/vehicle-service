@@ -821,14 +821,7 @@ func (v *VehicleSystem) releaseMapDownloadHold(reason string) {
 	// A power OFF was deferred by the shutdown path while the hold was set, so
 	// this is that decision being carried out rather than a new one. Give the
 	// DBC the clean shutdown EnterShuttingDown skipped, then cut the GPIO.
-	if err := v.redis.PublishMessage("dbc:command", "poweroff"); err != nil {
-		v.logger.Warnf("Failed to send DBC poweroff after map download hold: %v", err)
-	}
-	time.AfterFunc(5*time.Second, func() {
-		if err := v.setPower("dashboard_power", false); err != nil {
-			v.logger.Errorf("Failed to turn off dashboard power after map download hold: %v", err)
-		}
-	})
+	v.haltDashboardInStandby()
 }
 
 func (v *VehicleSystem) handleDbcWatchdogTimeout() {
@@ -877,12 +870,8 @@ func (v *VehicleSystem) handleDbcWatchdogTimeout() {
 	}
 
 	if powerOff {
-		v.logger.Debugf("Scheduling dashboard power OFF after watchdog timeout (5s delay)")
-		time.AfterFunc(5*time.Second, func() {
-			if err := v.setPower("dashboard_power", false); err != nil {
-				v.logger.Errorf("Failed to turn off dashboard power after watchdog timeout: %v", err)
-			}
-		})
+		v.logger.Infof("Halting the DBC after watchdog timeout, then cutting dashboard power")
+		v.haltDashboardInStandby()
 	}
 }
 
