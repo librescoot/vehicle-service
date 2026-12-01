@@ -335,12 +335,14 @@ func (v *VehicleSystem) cancelHibernationRequest() {
 
 // Seatbox opening belongs to the transition action: hierarchical entry may
 // invoke Parked more than once, but an unlock must open the latch only once.
+// Parked to ready-to-drive is already unlocked and entering drive, so the
+// latch stays shut there.
 func (v *VehicleSystem) OnUnlock(c *librefsm.Context) error {
 	v.cancelHibernationRequest()
 	v.mu.RLock()
 	enabled := v.openSeatboxOnUnlock
 	v.mu.RUnlock()
-	if !enabled {
+	if !enabled || (c != nil && c.ToState == fsm.StateReadyToDrive) {
 		return nil
 	}
 	event := "unlock"

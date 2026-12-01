@@ -107,9 +107,9 @@ func TestOpenSeatboxOnUnlock_KickstandUpDoesNotOpen(t *testing.T) {
 	}
 }
 
-// An app or cloud unlock while parked and ready enters ready-to-drive, which is
-// still an unlock and should open.
-func TestOpenSeatboxOnUnlock_EnabledOpensIntoReadyToDrive(t *testing.T) {
+// An app or BLE unlock while parked with the kickstand up enters drive; the
+// scooter was already unlocked, so the seatbox stays shut.
+func TestOpenSeatboxOnUnlock_UnlockIntoReadyToDriveDoesNotOpen(t *testing.T) {
 	v, io, redis := seatboxUnlockSystem(t, fsm.StateParked, true, true)
 	supplyDriveStart(t, v)
 	v.mu.Lock()
@@ -124,8 +124,8 @@ func TestOpenSeatboxOnUnlock_EnabledOpensIntoReadyToDrive(t *testing.T) {
 	if got := v.machine.CurrentState(); got != fsm.StateReadyToDrive {
 		t.Fatalf("state = %s, want ready-to-drive", got)
 	}
-	if redis.publishedSeatboxOpened != 1 {
-		t.Fatalf("seatbox opens = %d, want 1", redis.publishedSeatboxOpened)
+	if redis.publishedSeatboxOpened != 0 {
+		t.Fatalf("seatbox opens = %d, want 0", redis.publishedSeatboxOpened)
 	}
 }
 
