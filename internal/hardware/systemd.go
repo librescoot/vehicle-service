@@ -94,11 +94,11 @@ func (c *systemdClient) connection() (*dbus.Conn, error) {
 		return nil, err
 	}
 	if err := conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Getuid()))}); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("authenticate: %w", err)
 	}
 	if err := conn.Hello(); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("hello: %w", err)
 	}
 
@@ -108,7 +108,7 @@ func (c *systemdClient) connection() (*dbus.Conn, error) {
 
 func (c *systemdClient) close() {
 	if c.conn != nil {
-		c.conn.Close()
+		_ = c.conn.Close()
 		c.conn = nil
 	}
 }

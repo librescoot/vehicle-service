@@ -28,7 +28,7 @@ func lockSemanticsSystem(t *testing.T, state librefsm.StateID, closed bool) (*Ve
 		io.setDigitalOutput("dashboard_power", true)
 	}
 	t.Cleanup(func() {
-		v.machine.Stop()
+		_ = v.machine.Stop()
 		v.cancelHandlebarLock()
 		v.cancelHandlebarUnlock()
 		v.mu.Lock()

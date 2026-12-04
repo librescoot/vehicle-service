@@ -21,7 +21,7 @@ func seatboxUnlockSystem(t *testing.T, state librefsm.StateID, enabled, closed b
 	v.mu.Unlock()
 	initTestFSM(t, v)
 	t.Cleanup(func() {
-		v.machine.Stop()
+		_ = v.machine.Stop()
 		v.cancelHandlebarLock()
 		v.cancelHandlebarUnlock()
 		v.mu.Lock()
