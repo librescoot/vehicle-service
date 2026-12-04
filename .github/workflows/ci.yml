@@ -1,0 +1,14 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    uses: librescoot/.github/.github/workflows/go-ci.yml@main
