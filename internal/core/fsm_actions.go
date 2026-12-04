@@ -428,7 +428,7 @@ func (v *VehicleSystem) EnterReadyToDrive(c *librefsm.Context) error {
 
 	// The battery may become inactive while power/handlebar work runs.
 	if c.Event != nil && (!v.IsKickstandUp(c) || !v.HasDriveSupply(c)) {
-		brakeErr, brakeReport := v.writeOutputDeferredFault("engine_brake", true)
+		brakeReport, brakeErr := v.writeOutputDeferredFault("engine_brake", true)
 		powerEffects := []func(){engineReport, engineFinish, dashboardReport, dashboardFinish, brakeReport}
 		if brakeErr != nil {
 			v.logger.Errorf("Failed to retain drive start interlock: %v", brakeErr)
@@ -453,7 +453,7 @@ func (v *VehicleSystem) EnterReadyToDrive(c *librefsm.Context) error {
 	if err != nil {
 		v.logger.Errorf("%v during transition", err)
 	}
-	brakeErr, brakeReport := v.writeOutputDeferredFault("engine_brake", brakeLeft || brakeRight)
+	brakeReport, brakeErr := v.writeOutputDeferredFault("engine_brake", brakeLeft || brakeRight)
 	if brakeErr != nil {
 		v.logger.Errorf("Failed to set engine brake during transition: %v", brakeErr)
 	}

@@ -1821,20 +1821,20 @@ func (v *VehicleSystem) handleDashboardPowerChange(enabled bool) error {
 // process memory is the drift this reporting exists to avoid. Revisit only with
 // a measurement.
 func (v *VehicleSystem) writeOutput(channel string, value bool) error {
-	err, report := v.writeOutputDeferredFault(channel, value)
+	report, err := v.writeOutputDeferredFault(channel, value)
 	report()
 	return err
 }
 
 // writeOutputDeferredFault separates the GPIO result from fault publication.
 // The caller must run report before its transition is published.
-func (v *VehicleSystem) writeOutputDeferredFault(channel string, value bool) (error, func()) {
+func (v *VehicleSystem) writeOutputDeferredFault(channel string, value bool) (func(), error) {
 	err := v.io.WriteDigitalOutput(channel, value)
 	code, tracked := outputFaultCodes[channel]
 	if !tracked {
-		return err, func() {}
+		return func() {}, err
 	}
-	return err, func() {
+	return func() {
 		if err != nil {
 			if reportErr := v.redis.RaiseFault(code, fmt.Sprintf("%s output write failed: %v", channel, err)); reportErr != nil {
 				v.logger.Errorf("Failed to raise fault %d: %v", code, reportErr)
@@ -1844,7 +1844,7 @@ func (v *VehicleSystem) writeOutputDeferredFault(channel string, value bool) (er
 		if reportErr := v.redis.ClearFault(code); reportErr != nil {
 			v.logger.Errorf("Failed to clear fault %d: %v", code, reportErr)
 		}
-	}
+	}, err
 }
 
 // clearOwnedFaults drops every fault this service owns. Called once at startup,
@@ -1911,7 +1911,7 @@ func (v *VehicleSystem) setPowerOutput(component string, enabled bool) (func(), 
 		}
 	}
 
-	err, report := v.writeOutputDeferredFault(component, enabled)
+	report, err := v.writeOutputDeferredFault(component, enabled)
 	if err != nil {
 		action := "enable"
 		if !enabled {
