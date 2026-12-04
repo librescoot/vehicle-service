@@ -12,3 +12,5 @@ permissions:
 jobs:
   go:
     uses: librescoot/.github/.github/workflows/go-ci.yml@main
+    with:
+      lint: true
