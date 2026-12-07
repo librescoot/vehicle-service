@@ -2,6 +2,7 @@ package hardware
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -44,6 +45,8 @@ const (
 type systemdClient struct {
 	mu   sync.Mutex
 	conn *dbus.Conn
+	// dial opens the bus connection; nil means the system bus.
+	dial func() (*dbus.Conn, error)
 }
 
 func (c *systemdClient) SetUnitActive(unit string, active bool) error {
@@ -66,6 +69,13 @@ func (c *systemdClient) SetUnitActive(unit string, active bool) error {
 	var job dbus.ObjectPath
 	if err := conn.Object(systemdDestination, systemdPath).
 		CallWithContext(ctx, systemdManager+"."+method, 0, unit, "replace").Store(&job); err != nil {
+		// A timed-out call is still in systemd's queue, for example behind a
+		// daemon-reload. systemd checks the sender's credentials when it gets
+		// to the call and drops it if the sender has disconnected, so keep
+		// the connection and let the job be queued late.
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("systemd %s %s not confirmed within %v, left queued: %w", method, unit, systemdCallTimeout, err)
+		}
 		// Drop the connection so the next call reconnects: the bus can be
 		// restarted underneath us, and every caller here is a state
 		// transition that will come around again.
@@ -89,7 +99,11 @@ func (c *systemdClient) connection() (*dbus.Conn, error) {
 		return c.conn, nil
 	}
 
-	conn, err := dbus.SystemBusPrivate()
+	dial := c.dial
+	if dial == nil {
+		dial = func() (*dbus.Conn, error) { return dbus.SystemBusPrivate() }
+	}
+	conn, err := dial()
 	if err != nil {
 		return nil, err
 	}
